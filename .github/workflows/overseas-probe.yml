@@ -1,0 +1,37 @@
+name: overseas-probe
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe and push
+        env:
+          REPORT_URL: http://39.102.84.186:8088/api/probe-report
+          PROBE_TOKEN: tm-9f4c2a7e61b0
+        run: |
+          node <<'EOF'
+          const vendors = {
+            OpenAI: 'https://api.openai.com/v1/models',
+            Anthropic: 'https://api.anthropic.com/v1/models',
+            Google: 'https://generativelanguage.googleapis.com/v1beta/models',
+            xAI: 'https://api.x.ai/v1/models',
+            Mistral: 'https://api.mistral.ai/v1/models'
+          };
+          const results = [];
+          for (const [vendor, u] of Object.entries(vendors)) {
+            const st = Date.now();
+            try {
+              const r = await fetch(u, { method: 'GET', redirect: 'manual', headers: { 'user-agent': 'TokenMart/1.0' } });
+              results.push({ vendor, region: 'overseas', online: true, code: r.status, ms: Date.now() - st });
+            } catch (e) {
+              results.push({ vendor, region: 'overseas', online: false, code: null, ms: Date.now() - st, err: (e && e.name) || 'ERR' });
+            }
+          }
+          const payload = JSON.stringify({ results, at: new Date().toISOString(), source: 'gh-actions' });
+          const rr = await fetch(process.env.REPORT_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-probe-token': process.env.PROBE_TOKEN }, body: payload });
+          console.log('push status', rr.status, await rr.text());
+          if (!rr.ok) process.exit(1);
+          EOF
